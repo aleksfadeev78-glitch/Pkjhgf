@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>MetalCounter v10.9 - UI FIX</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:0;background:#0f172a;color:#f8fafc;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+  
+  /* Исправленный блок заголовка */
+  .header { background:#1e293b; padding:8px 6px; border-bottom:1px solid #334155; z-index:10; }
+  .controls { display:flex; flex-direction:column; gap:8px; width:100%; max-width:600px; margin:0 auto; }
+  
+  /* Ряд для выравнивания элементов */
+  .row { display:flex; align-items:flex-end; justify-content:space-between; gap:6px; width:100%; }
+  
+  .param { display:flex; flex-direction:column; align-items:center; gap:2px; flex:1; }
+  .param label { font-size:10px; color:#94a3b8; white-space:nowrap; }
+  
+  .btn-group { display:flex; gap:2px; width:100%; }
+  
+  .btn { 
+    padding:8px 4px; 
+    border-radius:6px; 
+    border:1px solid #475569; 
+    background:#334155; 
+    color:white; 
+    cursor:pointer; 
+    font-size:11px; 
+    font-weight:700; 
+    flex:1;
+    text-align:center;
+    text-transform: uppercase;
+  }
+  
+  .btn-green { background:#10b981; border:none; color:#064e3b; }
+  .btn-tune { background:#6366f1; border:none; flex:0.8; }
+  
+  /* Счетчик по центру */
+  .res-badge { 
+    background:#10b981; 
+    color:#064e3b; 
+    padding:4px 0; 
+    border-radius:10px; 
+    font-size:26px; 
+    font-weight:900; 
+    flex:1; 
+    min-width:60px;
+    text-align:center; 
+    box-shadow:0 0 15px rgba(16,185,129,0.2);
+    align-self: flex-end;
+    margin-bottom: 2px;
+  }
+
+  .select-shape { 
+    background:#10b981; 
+    color:#064e3b; 
+    border:none; 
+    font-weight:bold; 
+    width:100%; 
+    height:32px; 
+    appearance:none; 
+    text-align:center;
+  }
+
+  input[type=number] { 
+    background:#0f172a; 
+    color:white; 
+    border:1px solid #475569; 
+    padding:6px 0; 
+    border-radius:4px; 
+    width:100%; 
+    text-align:center;
+    font-weight:bold;
+  }
+
+  /* Випорт и Слайдер */
+  .slider-panel{background:#1e293b;padding:8px 12px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #334155;z-index:9}
+  .slider-panel .btn-step{background:#334155; color:white; border:none; border-radius:6px; width:50px; height:34px; font-size:20px; font-weight:bold;}
+  input[type=range]{flex:1; accent-color:#10b981; height:8px;}
+  #thVal{font-size:18px; font-weight:bold; color:#10b981; min-width:40px; text-align:right}
+
+  .viewport{flex:1;position:relative;overflow:hidden;background:#020617;touch-action:none}
+  canvas{position:absolute;display:block;transform-origin:0 0}
+  .hint{font-size:10px;color:#64748b;text-align:center;padding:4px;background:#0f172a}
+
+  /* Камера */
+  #camOverlay { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:#000; z-index:2000; flex-direction:column; }
+  #videoFeed { width:100%; height:80%; object-fit:cover; }
+  .cam-ui { height:20%; display:flex; justify-content:space-around; align-items:center; background:#111; padding:20px; }
+  .shutter { width:70px; height:70px; border-radius:50%; background:#fff; border:5px solid #555; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="controls">
+    <!-- Первый ряд: Файлы - Счетчик - Тип трубы -->
+    <div class="row">
+      <div class="param">
+        <label>Открыть файл</label>
+        <div class="btn-group">
+          <button class="btn" onclick="document.getElementById('fileInput').click()">ФАЙЛ</button>
+          <button class="btn btn-green" onclick="startCameraWithLevel()">КАМЕРА</button>
+        </div>
+      </div>
+      
+      <div class="res-badge" id="totalCount">0</div>
+      
+      <div class="param">
+        <label>Тип трубы</label>
+        <select id="shapeSelect" class="btn select-shape">
+          <option value="circle">КРУГЛАЯ</option>
+          <option value="square">ПРОФИЛЬНАЯ</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Второй ряд: Настройки и управление -->
+    <div class="row">
+      <button id="autoTuneBtn" class="btn btn-tune">АВТО</button>
+      <div class="param" style="flex:0.6">
+        <label>Мин.S</label>
+        <input id="minSize" type="number" value="80">
+      </div>
+      <div class="param" style="flex:0.4">
+        <label>Ур.</label>
+        <input id="useLevel" type="checkbox" checked style="width:20px; height:20px; margin-bottom:5px;">
+      </div>
+      <button id="centerBtn" class="btn">ЦЕНТР</button>
+      <button onclick="location.reload()" class="btn">СБРОС</button>
+    </div>
+  </div>
+  
+  <input id="fileInput" type="file" accept="image/*" style="display:none">
+  <input id="cameraFallback" type="file" accept="image/*" capture="environment" style="display:none">
+</div>
+
+<div class="slider-panel">
+  <button id="stepDown" class="btn-step">-</button>
+  <input id="threshold" type="range" min="10" max="245" value="120">
+  <button id="stepUp" class="btn-step">+</button>
+  <div id="thVal">120</div>
+</div>
+
+<div class="viewport" id="viewport">
+  <canvas id="canvas"></canvas>
+</div>
+<div class="hint">Зум: щипок | Перемещение: 1 палец | Метки: Тап</div>
+
+<!-- Оверлей камеры и остальная логика (без изменений) -->
+<div id="camOverlay">
+    <video id="videoFeed" autoplay playsinline></video>
+    <div class="cam-ui">
+        <button class="btn" style="max-width:80px" onclick="stopCameraWithLevel()">ОТМЕНА</button>
+        <div class="shutter" onclick="capturePhoto()"></div>
+        <div style="width:80px"></div>
+    </div>
+</div>
+
+<script>
+/* ВСЯ ЛОГИКА ОСТАВЛЕНА БЕЗ ИЗМЕНЕНИЙ ИЗ ВЕРСИИ 10.9 */
+const canvas = document.getElementById('canvas'), ctx = canvas.getContext('2d');
+const viewport = document.getElementById('viewport'), totalCountEl = document.getElementById('totalCount');
+const threshSlider = document.getElementById('threshold'), thVal = document.getElementById('thVal');
+const minSizeInput = document.getElementById('minSize'), shapeSelect = document.getElementById('shapeSelect');
+
+let origImage = null, lastImageData = null, components = [];
+let normalizedData = null; 
+let removedAuto = new Set(), manualMarks = [], processing = false;
+let scale = 1, originX = 0, originY = 0;
+let isMoving = false, lastMouseX, lastMouseY, movedDistance = 0;
+let lastTouchDist = 0;
+const MAX_WIDTH = 1200;
+let camStream = null;
+
+async function startCameraWithLevel() {
+    try {
+        camStream = await navigator.mediaDevices.getUserMedia({ 
+            video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } 
+        });
+        document.getElementById('videoFeed').srcObject = camStream;
+        document.getElementById('camOverlay').style.display = 'flex';
+    } catch (err) {
+        document.getElementById('cameraFallback').click();
+    }
+}
+
+function stopCameraWithLevel() {
+    if (camStream) {
+        camStream.getTracks().forEach(track => track.stop());
+        camStream = null;
+    }
+    document.getElementById('camOverlay').style.display = 'none';
+}
+
+function capturePhoto() {
+    const video = document.getElementById('videoFeed');
+    const captureCanvas = document.createElement('canvas');
+    captureCanvas.width = video.videoWidth;
+    captureCanvas.height = video.videoHeight;
+    captureCanvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.9);
+    const img = new Image();
+    img.onload = () => { initImage(img); stopCameraWithLevel(); };
+    img.src = dataUrl;
+}
+
+function initImage(img) {
+    const s = Math.min(1, MAX_WIDTH / img.width);
+    canvas.width = img.width * s; canvas.height = img.height * s;
+    origImage = img; removedAuto = new Set(); manualMarks = [];
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    lastImageData = ctx.getImageData(0,0,canvas.width,canvas.height);
+    normalizedData = applyCLAHE(lastImageData);
+    resetView(); processAndFilter();
+}
+
+function updateXForm() { canvas.style.transform = `translate(${originX}px, ${originY}px) scale(${scale})`; }
+
+function resetView() {
+    if (!origImage) return;
+    const vW = viewport.clientWidth, vH = viewport.clientHeight;
+    scale = Math.min(vW / canvas.width, vH / canvas.height) * 0.9;
+    originX = (vW - canvas.width * scale) / 2;
+    originY = (vH - canvas.height * scale) / 2;
+    updateXForm();
+}
+
+function applyZoom(delta, x, y) {
+    const nextScale = Math.min(Math.max(scale * delta, 0.1), 15);
+    originX = x - (x - originX) * (nextScale / scale);
+    originY = y - (y - originY) * (nextScale / scale);
+    scale = nextScale;
+    updateXForm();
+}
+
+viewport.addEventListener('wheel', e => {
+    e.preventDefault();
+    applyZoom(e.deltaY > 0 ? 0.9 : 1.1, e.clientX, e.clientY - viewport.offsetTop);
+}, {passive: false});
+
+const startMove = (x, y) => { isMoving = true; lastMouseX = x; lastMouseY = y; movedDistance = 0; };
+const doMove = (x, y) => {
+    if (!isMoving) return;
+    const dx = x - lastMouseX, dy = y - lastMouseY;
+    originX += dx; originY += dy;
+    lastMouseX = x; lastMouseY = y;
+    movedDistance += Math.abs(dx) + Math.abs(dy);
+    updateXForm();
+};
+
+viewport.onmousedown = e => startMove(e.clientX, e.clientY);
+window.onmousemove = e => doMove(e.clientX, e.clientY);
+window.onmouseup = () => isMoving = false;
+
+viewport.ontouchstart = e => {
+    if (e.touches.length === 1) startMove(e.touches[0].clientX, e.touches[0].clientY);
+    else if (e.touches.length === 2) lastTouchDist = Math.hypot(e.touches[0].pageX - e.touches[1].pageX, e.touches[0].pageY - e.touches[1].pageY);
+};
+viewport.ontouchmove = e => {
+    if (e.touches.length === 1) doMove(e.touches[0].clientX, e.touches[0].clientY);
+    else if (e.touches.length === 2) {
+        const dist = Math.hypot(e.touches[0].pageX - e.touches[1].pageX, e.touches[0].pageY - e.touches[1].pageY);
+        const centerX = (e.touches[0].pageX + e.touches[1].pageX) / 2, centerY = (e.touches[0].pageY + e.touches[1].pageY) / 2;
+        if (lastTouchDist) applyZoom(dist / lastTouchDist, centerX, centerY);
+        lastTouchDist = dist;
+    }
+};
+viewport.ontouchend = () => { isMoving = false; lastTouchDist = 0; };
+
+function applyCLAHE(imageData) {
+    const w = imageData.width, h = imageData.height;
+    const data = new Uint8ClampedArray(imageData.data);
+    const gridSize = shapeSelect.value === 'square' ? 8 : 16;
+    const tileSizeX = Math.floor(w / gridSize), tileSizeY = Math.floor(h / gridSize);
+    for (let gy = 0; gy < gridSize; gy++) {
+        for (let gx = 0; gx < gridSize; gx++) {
+            const xStart = gx * tileSizeX, yStart = gy * tileSizeY;
+            const hist = new Int32Array(256);
+            let count = 0;
+            for (let y = yStart; y < yStart + tileSizeY && y < h; y++) {
+                for (let x = xStart; x < xStart + tileSizeX && x < w; x++) {
+                    const i = (y * w + x) * 4;
+                    const lum = Math.round(0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2]);
+                    hist[lum]++; count++;
+                }
+            }
+            const clipLimit = Math.max(1, Math.floor(count / 64));
+            let extra = 0;
+            for (let i = 0; i < 256; i++) { if (hist[i] > clipLimit) { extra += hist[i] - clipLimit; hist[i] = clipLimit; } }
+            const add = Math.floor(extra / 256);
+            for (let i = 0; i < 256; i++) hist[i] += add;
+            const cdf = new Int32Array(256);
+            let sum = 0;
+            for (let i = 0; i < 256; i++) { sum += hist[i]; cdf[i] = Math.floor((sum / count) * 255); }
+            for (let y = yStart; y < yStart + tileSizeY && y < h; y++) {
+                for (let x = xStart; x < xStart + tileSizeX && x < w; x++) {
+                    const i = (y * w + x) * 4;
+                    const lum = Math.round(0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2]);
+                    const newVal = cdf[lum]; data[i] = data[i+1] = data[i+2] = newVal;
+                }
+            }
+        }
+    }
+    return new ImageData(data, w, h);
+}
+
+function analyzeImageData(thresholdValue, strictMode = false, useData = null) {
+    const targetData = useData || normalizedData || lastImageData;
+    if(!targetData) return [];
+    const shapeType = shapeSelect.value;
+    const w = targetData.width, h = targetData.height, d = targetData.data;
+    const minS = parseInt(minSizeInput.value);
+    
+    const getComponents = (t) => {
+        const bin = new Uint8Array(w * h);
+        for(let i=0; i<w*h; i++) bin[i] = (0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2]) < t ? 1 : 0;
+        const labels = new Int32Array(w*h), parent = [0];
+        let nextLabel = 1;
+        for(let y=0; y<h; y++) {
+            for(let x=0; x<w; x++) {
+                const i = y*w+x;
+                if(!bin[i]) continue;
+                let left = (x > 0) ? labels[i-1] : 0, up = (y > 0) ? labels[i-w] : 0;
+                if(!left && !up) { labels[i] = nextLabel; parent[nextLabel] = nextLabel; nextLabel++; }
+                else if(left && !up) labels[i] = left;
+                else if(!left && up) labels[i] = up;
+                else {
+                    labels[i] = left;
+                    let rL = left; while(parent[rL] !== rL) rL = parent[rL];
+                    let rU = up; while(parent[rU] !== rU) rU = parent[rU];
+                    if(rL !== rU) parent[rU] = rL;
+                }
+            }
+        }
+        const comps = {};
+        for(let i=0; i<w*h; i++) {
+            if(!labels[i]) continue;
+            let r = labels[i]; while(parent[r] !== r) r = parent[r];
+            if(!comps[r]) comps[r] = {minX:w, minY:h, maxX:0, maxY:0, area:0};
+            const c = comps[r], x = i % w, y = Math.floor(i / w);
+            c.area++;
+            c.minX = Math.min(c.minX, x); c.maxX = Math.max(c.maxX, x);
+            c.minY = Math.min(c.minY, y); c.maxY = Math.max(c.maxY, y);
+        }
+        return Object.values(comps).filter(c => c.area >= minS);
+    };
+
+    const base = getComponents(thresholdValue);
+    let filtered = base;
+    if (strictMode) {
+        const low = getComponents(thresholdValue - 5);
+        const high = getComponents(thresholdValue + 5);
+        filtered = base.filter(b => {
+            const findMatch = (list, target) => list.find(l => 
+                Math.abs((l.minX + l.maxX)/2 - (target.minX + target.maxX)/2) < 5 &&
+                Math.abs(l.area - target.area) / target.area < 0.3
+            );
+            return findMatch(low, b) && findMatch(high, b);
+        });
+    }
+
+    const results = filtered.filter(b => {
+        const bw = b.maxX - b.minX + 1, bh = b.maxY - b.minY + 1;
+        const rectScore = b.area / (bw * bh);
+        const aspectRatio = bw / bh;
+        if (shapeType === 'circle') return (rectScore >= 0.45 && rectScore <= 0.9) && (aspectRatio >= 0.7 && aspectRatio <= 1.3);
+        else return (rectScore >= (strictMode ? 0.6 : 0.55)) && (aspectRatio >= 0.65 && aspectRatio <= 1.35);
+    }).map(c => ({
+        cx: (c.minX + c.maxX)/2, cy: (c.minY + c.maxY)/2,
+        w: c.maxX - c.minX + 1, h: c.maxY - c.minY + 1,
+        r: (c.maxX - c.minX + c.maxY - c.minY) / 4,
+        area: c.area
+    }));
+
+    if (results.length > 0) {
+        const sortedAreas = results.map(c => c.area).sort((a, b) => a - b);
+        const medianArea = sortedAreas[Math.floor(sortedAreas.length / 2)];
+        return results.filter(c => c.area <= medianArea * 4.0);
+    }
+    return [];
+}
+
+function processAndFilter(){
+    components = analyzeImageData(parseInt(threshSlider.value, 10), false);
+    drawAll();
+}
+
+function drawAll(){
+    if(!origImage) return;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(origImage, 0, 0, canvas.width, canvas.height);
+    const shape = shapeSelect.value;
+    let count = 0;
+    ctx.lineWidth = Math.max(1, 3 / scale);
+    components.forEach((c, i) => {
+        if(removedAuto.has(i)) return;
+        ctx.strokeStyle = '#10b981';
+        ctx.beginPath();
+        if(shape === 'circle') ctx.arc(c.cx, c.cy, c.r, 0, Math.PI*2);
+        else ctx.rect(c.cx - c.w/2, c.cy - c.h/2, c.w, c.h);
+        ctx.stroke();
+        count++;
+    });
+    manualMarks.forEach(m => {
+        ctx.strokeStyle = '#ff4444';
+        ctx.beginPath();
+        if(shape === 'circle') ctx.arc(m.x, m.y, m.r, 0, Math.PI*2);
+        else ctx.rect(m.x - m.w/2, m.y - m.h/2, m.w, m.h);
+        ctx.stroke();
+        count++;
+    });
+    totalCountEl.innerText = count;
+}
+
+document.getElementById('fileInput').onchange = e => {
+    const file = e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => initImage(img);
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+};
+document.getElementById('cameraFallback').onchange = document.getElementById('fileInput').onchange;
+
+canvas.onclick = e => {
+    if(movedDistance > 10) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / scale, y = (e.clientY - rect.top) / scale;
+    const shape = shapeSelect.value;
+    for(let i=0; i<components.length; i++){
+        if(removedAuto.has(i)) continue;
+        const c = components[i];
+        const hit = (shape==='circle') ? Math.hypot(c.cx-x, c.cy-y) < c.r : (Math.abs(c.cx-x) < c.w/2 && Math.abs(c.cy-y) < c.h/2);
+        if(hit) { removedAuto.add(i); drawAll(); return; }
+    }
+    const mIdx = manualMarks.findIndex(m => Math.hypot(m.x-x, m.y-y) < 20);
+    if(mIdx !== -1) { manualMarks.splice(mIdx, 1); drawAll(); return; }
+    const avgW = components.length ? components.reduce((a,b)=>a+b.w,0)/components.length : 40;
+    const avgH = components.length ? components.reduce((a,b)=>a+b.h,0)/components.length : 40;
+    const avgR = components.length ? components.reduce((a,b)=>a+b.r,0)/components.length : 20;
+    manualMarks.push({ x, y, w: avgW, h: avgH, r: avgR });
+    drawAll();
+};
+
+threshSlider.oninput = () => { thVal.innerText = threshSlider.value; processAndFilter(); };
+minSizeInput.onchange = processAndFilter;
+shapeSelect.onchange = () => { if(lastImageData) { normalizedData = applyCLAHE(lastImageData); processAndFilter(); } };
+document.getElementById('stepDown').onclick = () => { threshSlider.value = parseInt(threshSlider.value) - 1; thVal.innerText = threshSlider.value; processAndFilter(); };
+document.getElementById('stepUp').onclick = () => { threshSlider.value = parseInt(threshSlider.value) + 1; thVal.innerText = threshSlider.value; processAndFilter(); };
+document.getElementById('centerBtn').onclick = resetView;
+
+document.getElementById('autoTuneBtn').onclick = () => {
+    if(!lastImageData || processing) return;
+    processing = true;
+    const originalText = document.getElementById('autoTuneBtn').innerText;
+    document.getElementById('autoTuneBtn').innerText = "...";
+    setTimeout(() => {
+        const thumbCanvas = document.createElement('canvas');
+        const tw = Math.floor(lastImageData.width / 4), th = Math.floor(lastImageData.height / 4);
+        thumbCanvas.width = tw; thumbCanvas.height = th;
+        const tctx = thumbCanvas.getContext('2d');
+        tctx.drawImage(canvas, 0, 0, tw, th);
+        const thumbNorm = applyCLAHE(tctx.getImageData(0,0,tw,th));
+        let maxCount = -1, bestT = 120;
+        for (let t = 70; t <= 190; t += 10) {
+            const count = analyzeImageData(t, true, thumbNorm).length;
+            if (count > maxCount) { maxCount = count; bestT = t; }
+        }
+        threshSlider.value = bestT; thVal.innerText = bestT;
+        components = analyzeImageData(bestT, true); drawAll();
+        document.getElementById('autoTuneBtn').innerText = originalText;
+        processing = false;
+    }, 50);
+};
+</script>
+</body>
+</html>
